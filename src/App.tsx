@@ -122,6 +122,8 @@ function App() {
   const [autoSaveMessage, setAutoSaveMessage] = useState('');
   const [autoSavedAt, setAutoSavedAt] = useState('');
 
+  const [historySelectedIds, setHistorySelectedIds] = useState<Set<string>>(new Set());
+
   // 队列中待处理/上传中任务的路径键集合：用于在历史记录里派生"已在队列"状态，
   // 无需持久化标记，队列变化即自动反映，重启后依然准确
   const queuedTaskKeys = useMemo(
@@ -132,6 +134,12 @@ function App() {
     (task: UploadTask) => task.status === 'failed' && !task.resolved && queuedTaskKeys.has(`${task.file.path}|${task.alist_path}`),
     [queuedTaskKeys]
   );
+  const selectableHistoryIds = useMemo(
+    () => history.filter(t => t.status === 'failed' && !t.resolved).map(t => t.id),
+    [history]
+  );
+  const allSelectableHistorySelected =
+    selectableHistoryIds.length > 0 && selectableHistoryIds.every(id => historySelectedIds.has(id));
   const [historyFilter, setHistoryFilter] = useState<'all' | 'completed' | 'failed'>('all');
   const [historySortOrder, setHistorySortOrder] = useState<'desc' | 'asc'>('desc');
   const [historySearchText, setHistorySearchText] = useState('');
@@ -660,6 +668,11 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
     };
   }, [queueMenu]);
 
+  // 切换历史筛选/页码/搜索/排序时清空多选
+  useEffect(() => {
+    setHistorySelectedIds(new Set());
+  }, [historyFilter, historyCurrentPage, historySearchText, historySortOrder]);
+
   // 关机倒计时
   useEffect(() => {
     if (!shutdownDeadline) return;
@@ -827,6 +840,48 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
       const message = error instanceof Error ? error.message : String(error);
       window.alert(`批量重试失败: ${message}`);
       await writeClientLog(`批量重试历史失败记录出错: ${message}`);
+    }
+  };
+
+  const toggleHistorySelect = (taskId: string) => {
+    setHistorySelectedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(taskId)) {
+        next.delete(taskId);
+      } else {
+        next.add(taskId);
+      }
+      return next;
+    });
+  };
+
+  const toggleHistorySelectAll = () => {
+    setHistorySelectedIds(prev => {
+      const next = new Set(prev);
+      if (allSelectableHistorySelected) {
+        selectableHistoryIds.forEach(id => next.delete(id));
+      } else {
+        selectableHistoryIds.forEach(id => next.add(id));
+      }
+      return next;
+    });
+  };
+
+  const handleRequeueSelectedFailed = async () => {
+    const ids = Array.from(historySelectedIds);
+    if (ids.length === 0) return;
+    try {
+      const result = await requeueFailedTasks(ids);
+      const summary = `已重试选中 ${result.requeued} 条；已在队列跳过 ${result.skipped_in_queue} 条；本地文件缺失跳过 ${result.skipped_missing} 条`;
+      await writeClientLog(`重试选中历史失败记录: ${summary}`);
+      await loadQueue();
+      await fetchHistoryPage(historyCurrentPage, historyFilter, historySearchText, historySortOrder);
+      setHistorySelectedIds(new Set());
+      window.alert(summary);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      window.alert(`重试选中失败: ${message}`);
+      await writeClientLog(`重试选中历史失败记录出错: ${message}`);
     }
   };
 
@@ -1612,6 +1667,14 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
               </div>
               <button
                 type="button"
+                onClick={handleRequeueSelectedFailed}
+                disabled={historySelectedIds.size === 0}
+                title="只把这些勾选的失败记录重新加入待上传队列"
+              >
+                重试选中 ({historySelectedIds.size})
+              </button>
+              <button
+                type="button"
                 onClick={handleRequeueAllFailed}
                 disabled={!historyPage?.stats?.failed}
                 title="把本地文件仍存在的失败记录批量重新加入待上传队列（磁盘已接回后使用）"
@@ -1665,6 +1728,15 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                 <table>
                   <thead>
                     <tr>
+                      <th style={{ width: 36 }}>
+                        <input
+                          type="checkbox"
+                          checked={allSelectableHistorySelected}
+                          onChange={toggleHistorySelectAll}
+                          disabled={selectableHistoryIds.length === 0}
+                          title="全选本页失败记录"
+                        />
+                      </th>
                       <th>文件名</th>
                       <th>大小</th>
                       <th>目标路径</th>
@@ -1692,6 +1764,14 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                           style={{ cursor: 'pointer' }}
                           className={task.resolved ? 'blocked-row-resolved' : ''}
                         >
+                          <td onClick={(e) => e.stopPropagation()}>
+                            <input
+                              type="checkbox"
+                              checked={historySelectedIds.has(task.id)}
+                              onChange={() => toggleHistorySelect(task.id)}
+                              disabled={!(task.status === 'failed' && !task.resolved)}
+                            />
+                          </td>
                           <td><span className="task-file-name" title={task.file.name}>{task.file.name}</span></td>
                           <td>{formatFileSize(task.file.size)}</td>
                           <td>{task.alist_path}</td>

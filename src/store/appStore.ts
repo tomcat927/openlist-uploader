@@ -28,7 +28,7 @@ interface AppState {
   cleanupItems: (ids: string[]) => Promise<CleanupItemResult[]>;
   dismissCleanupItem: (id: string) => Promise<void>;
   retryMarkCleanupItem: (id: string) => Promise<string>;
-  requeueFailedTasks: () => Promise<RequeueFailedResult>;
+  requeueFailedTasks: (taskIds?: string[]) => Promise<RequeueFailedResult>;
   loadConfig: () => Promise<void>;
   saveConfig: (config: AppConfig) => Promise<void>;
   startUpload: () => Promise<void>;
@@ -144,8 +144,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     return newPath;
   },
 
-  requeueFailedTasks: async () => {
-    const result = await invoke<RequeueFailedResult>('requeue_failed_history_tasks');
+  requeueFailedTasks: async (taskIds) => {
+    const result = await invoke<RequeueFailedResult>('requeue_failed_history_tasks', {
+      taskIds: taskIds ?? null,
+    });
     if (result.requeued > 0) {
       const queue = await invoke<UploadTask[]>('get_queue');
       set({ queue });

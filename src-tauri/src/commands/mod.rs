@@ -204,12 +204,21 @@ pub struct RequeueFailedResult {
 #[tauri::command]
 pub async fn requeue_failed_history_tasks(
     queue_manager: State<'_, QueueManager>,
+    task_ids: Option<Vec<String>>,
 ) -> Result<RequeueFailedResult, String> {
     let history = queue_manager.history.read().await;
     let failed: Vec<UploadTask> = history
         .records
         .iter()
-        .filter(|r| r.status == TaskStatus::Failed && !r.resolved)
+        .filter(|r| {
+            if r.status != TaskStatus::Failed || r.resolved {
+                return false;
+            }
+            match &task_ids {
+                Some(ids) => ids.iter().any(|id| id == &r.id),
+                None => true,
+            }
+        })
         .cloned()
         .collect();
     drop(history);
