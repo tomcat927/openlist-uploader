@@ -21,6 +21,14 @@
 
 > 违反以上任一条，本次排查结果视为无效，需改用脱敏方式重做。
 
+## 开发约定（自旧 Agent 记忆迁移）
+
+- **配置向后兼容**：Rust 配置/任务结构体新增字段必须加 `#[serde(default)]` 或 `#[serde(default = "fn_name")]`，否则旧用户配置反序列化失败会回退 `DEFAULT_APP_CONFIG`，导致账号凭据丢失；前端 `types.ts` 的 `normalizeAppConfig` 同步补默认值。
+- **上传协议**：默认 Stream（`PUT /api/fs/put`，流式 body），可选 Form（`PUT /api/fs/form`，multipart field `file`）；`As-Task`、`File-Path` 必须作为 HTTP 请求头传递，不能放 query 参数；大文件用 `ReaderStream` / `Part::stream_with_length` 避免内存暴涨。
+- **Tauri v2**：文件拖拽用 `getCurrentWebview().onDragDropEvent()`（不能用 v1 的 `tauri://file-drop`）；新增命令须在 `src-tauri/src/lib.rs` 的 `invoke_handler` 注册；状态经 `Builder::manage` 注入。
+- **构建**：前端 `npm run build`（`tsc && vite build`）；完整打包 `npm run tauri build`（Windows 仅 NSIS EXE）；CI 见 `.github/workflows/build-windows.yml`。
+- **日志**：关键流程、外部请求/响应、错误上下文必须记录日志；新增或修改日志文案后运行 `python scripts/gen_redact_whitelist.py` 刷新脱敏白名单。详细开发手册见 `docs/开发指南.md`。
+
 ## CI/CD 规约
 
 ### GitHub Actions 构建监听
