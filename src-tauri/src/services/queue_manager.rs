@@ -161,6 +161,7 @@ pub struct QueueManager {
    stop_after_current: Arc<AtomicBool>,
    tasks_uploaded_in_run: Arc<AtomicU32>,
    tasks_failed_in_run: Arc<AtomicU32>,
+   consecutive_network_failures: Arc<AtomicU32>,
    shutdown_deadline: Arc<RwLock<Option<DateTime<Utc>>>>,
 }
 
@@ -186,6 +187,7 @@ impl QueueManager {
             stop_after_current: Arc::new(AtomicBool::new(false)),
            tasks_uploaded_in_run: Arc::new(AtomicU32::new(0)),
            tasks_failed_in_run: Arc::new(AtomicU32::new(0)),
+           consecutive_network_failures: Arc::new(AtomicU32::new(0)),
            shutdown_deadline: Arc::new(RwLock::new(None)),
        })
     }
@@ -624,6 +626,7 @@ impl QueueManager {
             stop_after_current: Arc::clone(&self.stop_after_current),
            tasks_uploaded_in_run: Arc::clone(&self.tasks_uploaded_in_run),
            tasks_failed_in_run: Arc::clone(&self.tasks_failed_in_run),
+           consecutive_network_failures: Arc::clone(&self.consecutive_network_failures),
            shutdown_deadline: Arc::clone(&self.shutdown_deadline),
        })
     }
@@ -655,7 +658,21 @@ impl QueueManager {
    pub fn reset_tasks_uploaded(&self) {
        self.tasks_uploaded_in_run.store(0, Ordering::SeqCst);
        self.tasks_failed_in_run.store(0, Ordering::SeqCst);
+       self.consecutive_network_failures.store(0, Ordering::SeqCst);
    }
+
+    /// 连续因“网络/连接类”错误失败的任务数（用于断网熔断）
+    pub fn consecutive_network_failures(&self) -> u32 {
+        self.consecutive_network_failures.load(Ordering::SeqCst)
+    }
+
+    pub fn increment_consecutive_network_failures(&self) {
+        self.consecutive_network_failures.fetch_add(1, Ordering::SeqCst);
+    }
+
+    pub fn reset_consecutive_network_failures(&self) {
+        self.consecutive_network_failures.store(0, Ordering::SeqCst);
+    }
 
     pub async fn set_shutdown_deadline(&self, deadline: DateTime<Utc>) {
         let mut guard = self.shutdown_deadline.write().await;

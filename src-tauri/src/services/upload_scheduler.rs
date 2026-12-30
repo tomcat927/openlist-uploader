@@ -8,6 +8,51 @@ use crate::services::rate_limiter::RateLimiter;
 use crate::utils::fs::MarkError;
 use crate::utils::log::log;
 
+/// 连续多少个任务因“网络/连接类”错误最终失败后，暂停队列并进入连通性探测
+const NETWORK_FAIL_THRESHOLD: u32 = 3;
+/// 熔断后每隔多少秒用一次真实写操作探测目标存储
+const NETWORK_PROBE_INTERVAL_SECS: u64 = 120;
+/// 连续探测成功多少次后判定恢复并自动继续
+const NETWORK_PROBE_SUCCESS_REQUIRED: u32 = 2;
+
+/// 判断错误是否属于网络/连接类（用于断网熔断，避免把额度、文件不存在、5GB 拦截等误判为断网）
+fn is_network_error(error: &str) -> bool {
+    let e = error.to_lowercase();
+    const KEYS: [&str; 15] = [
+        "eof",
+        "forcibly closed",
+        "connection reset",
+        "connection refused",
+        "connection aborted",
+        "broken pipe",
+        "timeout",
+        "timed out",
+        "dial tcp",
+        "no such host",
+        "tls handshake",
+        "network is unreachable",
+        "wsarecv",
+        "wsasend",
+        "i/o error",
+    ];
+    KEYS.iter().any(|k| e.contains(k))
+}
+
+/// 取 alist 路径的挂载根：/115Crypt/a/b -> /115Crypt
+fn mount_root_of(alist_path: &str) -> Option<String> {
+    let seg = alist_path
+        .trim()
+        .trim_start_matches('/')
+        .split('/')
+        .next()
+        .unwrap_or("");
+    if seg.is_empty() {
+        None
+    } else {
+        Some(format!("/{}", seg))
+    }
+}
+
 pub struct UploadScheduler {
     queue_manager: Arc<QueueManager>,
 }
@@ -79,6 +124,7 @@ impl UploadScheduler {
         };
 
         let mut max_tasks_reached_logged = false;
+        let mut network_tripped = false;
 
         // 上传进度通知定时器
         let progress_qm = self.queue_manager.clone_inner();
@@ -168,6 +214,31 @@ impl UploadScheduler {
 
             let config = self.queue_manager.config.read().await;
 
+            // 断网熔断：连续多个任务因网络类错误失败，说明目标存储/出口不可达，继续重试没有意义
+            if self.queue_manager.consecutive_network_failures() >= NETWORK_FAIL_THRESHOLD {
+                let count = self.queue_manager.consecutive_network_failures();
+                drop(config);
+                log(&format!(
+                    "连续 {} 个任务网络类失败，触发断网熔断：暂停队列，开始探测目标存储",
+                    count
+                ));
+                {
+                    let app_config = self.queue_manager.config.read().await;
+                    if let Some(notification) = &app_config.upload.notification {
+                        if notification.enabled && !notification.webhook_url.is_empty() {
+                            let msg = format!(
+                                "⚠️ 上传已自动暂停\n连续 {} 个任务因网络/连接错误失败（疑似目标网盘不可达）。\n将每 {} 秒用真实写操作探测一次，连续 {} 次成功后才自动继续。",
+                                count, NETWORK_PROBE_INTERVAL_SECS, NETWORK_PROBE_SUCCESS_REQUIRED
+                            );
+                            Self::send_text_notification(notification, &msg).await;
+                        }
+                    }
+                }
+                self.queue_manager.reset_consecutive_network_failures();
+                network_tripped = true;
+                break;
+            }
+
             if config.upload.max_tasks_per_run > 0
                 && self.queue_manager.tasks_uploaded_in_run() >= config.upload.max_tasks_per_run
             {
@@ -246,8 +317,8 @@ impl UploadScheduler {
 
        self.queue_manager.set_uploading(false);
 
-       // 队列自然完成或达到任务上限时发送飞书通知（手动停止或失败停止不发）
-       if !self.queue_manager.stop_after_current() {
+       // 队列自然完成或达到任务上限时发送飞书通知（手动停止或失败停止/断网熔断不发）
+       if !network_tripped && !self.queue_manager.stop_after_current() {
            let config = self.queue_manager.config.read().await;
            if config.upload.notify_feishu_on_queue_complete
                && (self.queue_manager.tasks_uploaded_in_run() > 0
@@ -300,7 +371,118 @@ impl UploadScheduler {
        }
 
        self.queue_manager.set_uploading(false);
+
+       if network_tripped {
+           let qm = self.queue_manager.clone_inner();
+           log("断网熔断：启动目标存储连通性探测任务");
+           tokio::spawn(async move {
+               Self::wait_for_network_recovery(qm).await;
+           });
+       }
+
        log("上传调度器已停止");
+    }
+
+    /// 熔断后等待目标存储恢复：用“真实写操作”（建临时目录再删除）经 OpenList 打到云端探测，
+    /// 因为 OpenList 在本机/局域网内，单纯探本地服务无法反映到网盘的链路。
+    async fn wait_for_network_recovery(queue_manager: Arc<QueueManager>) {
+        let config = queue_manager.config.read().await;
+        let base_url = config.alist.base_url.clone();
+        let token = config.alist.token.clone();
+        let use_proxy = config.alist.use_system_proxy;
+        let notification = config
+            .upload
+            .notification
+            .clone()
+            .filter(|n| n.enabled && !n.webhook_url.is_empty());
+        drop(config);
+
+        let client = AlistClient::new(base_url, token, use_proxy);
+        let mut success_streak: u32 = 0;
+
+        loop {
+            if queue_manager.is_uploading() {
+                log("网络探测：检测到已有上传调度器在运行，退出探测");
+                return;
+            }
+
+            // 从队列第一个待上传任务推断要探测的挂载根目录
+            let mount_root = {
+                let queue = queue_manager.queue.read().await;
+                queue
+                    .tasks
+                    .iter()
+                    .find(|t| t.status == TaskStatus::Pending)
+                    .and_then(|t| mount_root_of(&t.alist_path))
+            };
+            let Some(mount_root) = mount_root else {
+                log("网络探测：队列中没有待上传任务，退出探测");
+                return;
+            };
+
+            sleep(Duration::from_secs(NETWORK_PROBE_INTERVAL_SECS)).await;
+
+            if queue_manager.is_uploading() {
+                log("网络探测：等待期间已有上传调度器启动，退出探测");
+                return;
+            }
+
+            let reachable = Self::probe_storage_write(&client, &mount_root).await;
+            if reachable {
+                success_streak += 1;
+                log(&format!(
+                    "网络探测：目标存储暂时可达（{}/{}）",
+                    success_streak, NETWORK_PROBE_SUCCESS_REQUIRED
+                ));
+            } else {
+                if success_streak != 0 {
+                    log("网络探测：目标存储又不可达，成功计数清零");
+                }
+                success_streak = 0;
+            }
+
+            if success_streak >= NETWORK_PROBE_SUCCESS_REQUIRED {
+                log("网络探测：目标存储已恢复，自动继续上传队列");
+                if let Some(n) = &notification {
+                    Self::send_text_notification(
+                        n,
+                        "✅ 网络已恢复（目标存储可写），上传队列自动继续",
+                    )
+                    .await;
+                }
+                queue_manager.reset_consecutive_network_failures();
+                let scheduler = UploadScheduler::new(queue_manager.clone_inner());
+                tokio::spawn(async move {
+                    scheduler.start_scheduler().await;
+                });
+                return;
+            }
+        }
+    }
+
+    /// 真实写探测：在挂载根下建一个临时目录并删除，成功即说明 OpenList→云端链路可写。
+    async fn probe_storage_write(client: &AlistClient, mount_root: &str) -> bool {
+        let name = format!(".uploader_probe_{}", chrono::Utc::now().timestamp_millis());
+        let dir = if mount_root == "/" {
+            format!("/{}", name)
+        } else {
+            format!("{}/{}", mount_root.trim_end_matches('/'), name)
+        };
+        match client.mkdir(&dir).await {
+            Ok(()) => {
+                if let Err(e) = client.remove_path(&dir).await {
+                    log(&format!(
+                        "网络探测：临时目录已创建但清理失败（可忽略）: path={}, error={}",
+                        dir, e
+                    ));
+                }
+                true
+            }
+            Err(e) => {
+                log(&format!("网络探测：创建临时目录失败: path={}, error={}", dir, e));
+                false
+            }
+        }
     }
 
     async fn can_start_new_task(&self, config: &AppConfig) -> bool {
@@ -390,6 +572,7 @@ impl UploadScheduler {
                 log(&format!("上传成功: file={}, size={}B, alist_path={}", task.file.name, task.file.size, task.alist_path));
                 task.mark_completed();
                 queue_manager.increment_tasks_uploaded();
+                queue_manager.reset_consecutive_network_failures();
                 let _ = queue_manager.add_to_history(task.clone()).await;
                 let _ = queue_manager.remove_completed_from_queue(task.id.clone()).await;
 
@@ -422,6 +605,12 @@ impl UploadScheduler {
                    log(&format!("达到最大重试次数({})，标记为失败: file={}", max_retries, task.file.name));
                    task.mark_failed(e.clone());
                    queue_manager.increment_tasks_failed();
+                   // 断网熔断计数：网络/连接类失败累加，其它失败清零
+                   if is_network_error(&e) {
+                       queue_manager.increment_consecutive_network_failures();
+                   } else {
+                       queue_manager.reset_consecutive_network_failures();
+                   }
                    let _ = queue_manager.add_to_history(task.clone()).await;
                     let _ = queue_manager.remove_completed_from_queue(task.id.clone()).await;
                     

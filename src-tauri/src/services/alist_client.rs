@@ -721,6 +721,50 @@ impl AlistClient {
             Err(AlistError::Api(format!("创建目录失败: {}", resp.message)))
         }
     }
+
+    /// 删除文件或目录（用于网络探针清理）。path 为完整 alist 路径。
+    pub async fn remove_path(&self, path: &str) -> Result<(), AlistError> {
+        let url = format!("{}/api/fs/remove", self.base_url.trim_end_matches('/'));
+        let trimmed = path.trim().trim_end_matches('/');
+        let (dir, name) = match trimmed.rfind('/') {
+            Some(0) => ("/".to_string(), trimmed[1..].to_string()),
+            Some(idx) => (trimmed[..idx].to_string(), trimmed[idx + 1..].to_string()),
+            None => ("/".to_string(), trimmed.to_string()),
+        };
+        if name.is_empty() {
+            return Ok(());
+        }
+        log(&format!("请求 Alist 删除: path={}", path));
+        let body = serde_json::json!({ "dir": dir, "names": [name] });
+        let response = self
+            .client
+            .post(&url)
+            .headers(self.headers())
+            .json(&body)
+            .timeout(Duration::from_secs(20))
+            .send()
+            .await?;
+
+        let status = response.status();
+        let response_text = response
+            .text()
+            .await
+            .map_err(|e| AlistError::Api(format!("读取删除响应失败: {}", e)))?;
+        log(&format!("Alist 删除响应: status={}, body={}", status, response_text));
+
+        let resp: AlistResponse<serde_json::Value> =
+            serde_json::from_str(&response_text).unwrap_or(AlistResponse {
+                code: -1,
+                message: response_text.clone(),
+                data: None,
+            });
+
+        if resp.code == 200 {
+            Ok(())
+        } else {
+            Err(AlistError::Api(format!("删除失败: {}", resp.message)))
+        }
+    }
 }
 
 fn is_root_alist_path(path: &str) -> bool {
