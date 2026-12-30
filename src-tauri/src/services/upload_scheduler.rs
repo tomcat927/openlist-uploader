@@ -38,6 +38,26 @@ fn is_network_error(error: &str) -> bool {
     KEYS.iter().any(|k| e.contains(k))
 }
 
+/// 判断错误是否属于不可重试的配额/容量类（如 115「本月存储额度不足，升级VIP可继续上传」）。
+/// 这类错误换任何文件都会失败，重试只会浪费时间与流量，应立即标记失败并停止整个队列。
+fn is_quota_error(error: &str) -> bool {
+    let e = error.to_lowercase();
+    const KEYS: [&str; 11] = [
+        "额度不足",
+        "升级vip",
+        "升级 vip",
+        "存储额度",
+        "空间不足",
+        "容量不足",
+        "quota",
+        "insufficient storage",
+        "storage limit",
+        "no space left on device",
+        "disk full",
+    ];
+    KEYS.iter().any(|k| e.contains(k))
+}
+
 /// 取 alist 路径的挂载根：/115Crypt/a/b -> /115Crypt
 fn mount_root_of(alist_path: &str) -> Option<String> {
     let seg = alist_path
@@ -610,6 +630,32 @@ impl UploadScheduler {
                 }
                 let config = queue_manager.config.read().await;
                 let max_retries = config.upload.max_retries;
+
+                // 不可重试错误（配额/容量类）：不重试，立即标记失败并停止整个队列，
+                // 避免每个文件都重试满 max_retries 次后继续拿下一个文件空转
+                if is_quota_error(&e) {
+                    log(&format!("检测到不可重试错误（配额/容量不足类），跳过重试并停止整个上传队列: file={}, error={}", task.file.name, e));
+                    let notification = config.upload.notification.clone()
+                        .filter(|n| n.enabled && !n.webhook_url.is_empty());
+                    drop(config);
+                    task.mark_failed(e.clone());
+                    queue_manager.increment_tasks_failed();
+                    queue_manager.reset_consecutive_network_failures();
+                    let _ = queue_manager.add_to_history(task.clone()).await;
+                    let _ = queue_manager.remove_completed_from_queue(task.id.clone()).await;
+                    let _ = queue_manager.mark_queue_failed(task.file.name.clone(), e.clone()).await;
+                    if let Some(notification) = &notification {
+                        let msg = format!(
+                            "上传失败通知\n文件: {}\n错误: {}\n状态: 配额/容量不足等不可重试错误，队列已停止；请先处理账号额度或空间后再手动开始上传",
+                            task.file.name, e
+                        );
+                        Self::send_text_notification(notification, &msg).await;
+                    }
+                    queue_manager.set_uploading(false);
+                    queue_manager.set_stop_after_current(true);
+                    return;
+                }
+
                 if task.retry_count >= max_retries {
                    log(&format!("达到最大重试次数({})，标记为失败: file={}", max_retries, task.file.name));
                    task.mark_failed(e.clone());
@@ -1170,5 +1216,21 @@ pub fn spawn_mark_uploaded(queue_manager: Arc<QueueManager>, mark: UploadMark, f
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn quota_errors_are_non_retryable() {
+        assert!(is_quota_error(
+            "OpenList 后台任务失败: 本月存储额度不足，升级VIP可继续上传: unexpected error"
+        ));
+        assert!(is_quota_error("quota exceeded"));
+        assert!(is_quota_error("Insufficient Storage"));
+        assert!(!is_quota_error("connection reset by peer"));
+        assert!(!is_quota_error("failed to make dir"));
+    }
 }
 
