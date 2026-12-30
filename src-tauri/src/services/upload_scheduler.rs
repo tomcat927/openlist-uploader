@@ -18,6 +18,16 @@ impl UploadScheduler {
     }
 
     pub async fn start_scheduler(&self) {
+        self.start_scheduler_inner(None).await;
+    }
+
+    /// 主动只上传指定的单个队列任务（右键“只上传此文件”）。
+    /// 复用完整的队列调度逻辑（重试、限速、通知），只是把“取任务”限定为该 task_id。
+    pub async fn start_single_task(&self, task_id: String) {
+        self.start_scheduler_inner(Some(task_id)).await;
+    }
+
+    async fn start_scheduler_inner(&self, only_task_id: Option<String>) {
         if self.queue_manager.is_uploading() {
             log("上传调度器已在运行中，跳过");
             return;
@@ -186,7 +196,11 @@ impl UploadScheduler {
                 continue;
             }
 
-            if let Some(task) = self.queue_manager.claim_next_pending_task().await {
+            let claimed_task = match only_task_id.as_deref() {
+                Some(task_id) => self.queue_manager.claim_pending_task_by_id(task_id).await,
+                None => self.queue_manager.claim_next_pending_task().await,
+            };
+            if let Some(task) = claimed_task {
                 log(&format!("取到待上传任务: file={}, size={}B, alist_path={}", task.file.name, task.file.size, task.alist_path));
                 let task_clone = task.clone();
                 let queue_manager = Arc::clone(&self.queue_manager);
@@ -204,7 +218,11 @@ impl UploadScheduler {
                     }
                 }
             } else if self.get_active_task_count().await == 0 {
-                log("没有待上传任务且无活动任务，上传调度器自动结束");
+                if only_task_id.is_some() {
+                    log("单文件上传任务已处理完（或已不在待上传列表），上传调度器结束");
+                } else {
+                    log("没有待上传任务且无活动任务，上传调度器自动结束");
+                }
                 break;
             } else {
                 drop(config);

@@ -539,6 +539,7 @@ pub fn run() {
             crate::commands::get_is_uploading,
             crate::commands::stop_after_current,
             crate::commands::retry_upload,
+            crate::commands::upload_single_task,
             crate::commands::test_alist_connection,
             crate::commands::get_file_info,
             crate::commands::get_data_path,

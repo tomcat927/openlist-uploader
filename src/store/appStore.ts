@@ -34,6 +34,7 @@ interface AppState {
   startUpload: () => Promise<void>;
   pauseUpload: () => Promise<void>;
   retryUpload: (taskId: string) => Promise<void>;
+  uploadSingleTask: (taskId: string) => Promise<void>;
   testConnection: (config?: AppConfig) => Promise<boolean>;
   checkHealth: () => Promise<void>;
   setIsUploading: (value: boolean) => void;
@@ -198,6 +199,11 @@ export const useAppStore = create<AppState>((set, get) => ({
           : t
       )
     }));
+  },
+
+  uploadSingleTask: async (taskId) => {
+    await invoke('upload_single_task', { taskId });
+    set({ isUploading: true });
   },
 
   testConnection: async (config) => {

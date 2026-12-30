@@ -560,6 +560,22 @@ impl QueueManager {
         Some(claimed)
     }
 
+    /// 抢占指定的待上传任务（用于“只上传此文件”）。
+    /// 仅当该任务存在且状态为 Pending 时成功，其他情况返回 None。
+    pub async fn claim_pending_task_by_id(&self, task_id: &str) -> Option<UploadTask> {
+        let mut queue = self.queue.write().await;
+        let task = queue.tasks.iter_mut()
+            .find(|t| t.id == task_id && t.status == TaskStatus::Pending)?;
+
+        task.mark_uploading();
+        let claimed = task.clone();
+        if let Err(error) = Storage::save_queue(&*queue) {
+            log(&format!("抢占指定待上传任务后保存队列失败: task_id={}, file={}, error={}", claimed.id, claimed.file.name, error));
+        }
+        log(&format!("抢占指定待上传任务: task_id={}, file={}, alist_path={}", claimed.id, claimed.file.name, claimed.alist_path));
+        Some(claimed)
+    }
+
     pub async fn remove_completed_from_queue(&self, task_id: String) -> Result<(), Box<dyn std::error::Error>> {
         let mut queue = self.queue.write().await;
         queue.tasks.retain(|t| t.id != task_id);

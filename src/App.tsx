@@ -58,6 +58,7 @@ function App() {
     startUpload,
     pauseUpload,
     retryUpload,
+    uploadSingleTask,
     testConnection,
     setIsUploading,
     startHealthCheck,
@@ -110,6 +111,7 @@ function App() {
   const [expandedBlockedIndex, setExpandedBlockedIndex] = useState<number | null>(null);
   const [compressStates, setCompressStates] = useState<Record<string, CompressState>>({});
   const [queueFilter, setQueueFilter] = useState<'all' | 'pending' | 'uploading'>('all');
+  const [queueMenu, setQueueMenu] = useState<{ x: number; y: number; taskId: string } | null>(null);
   const [selectedTaskIds, setSelectedTaskIds] = useState<Set<string>>(new Set());
   const [queueSearchText, setQueueSearchText] = useState('');
   const [queueCurrentPage, setQueueCurrentPage] = useState(1);
@@ -637,6 +639,27 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
     return () => window.clearInterval(intervalId);
   }, [isUploading, loadQueue, historyCurrentPage, historyFilter, historySearchText, historySortOrder, fetchHistoryPage, setIsUploading]);
 
+  // 队列右键菜单：点击空白处/滚动/缩放/按 Esc 时关闭
+  useEffect(() => {
+    if (!queueMenu) return;
+    const close = () => setQueueMenu(null);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') close();
+    };
+    window.addEventListener('click', close);
+    window.addEventListener('contextmenu', close);
+    window.addEventListener('scroll', close, true);
+    window.addEventListener('resize', close);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('click', close);
+      window.removeEventListener('contextmenu', close);
+      window.removeEventListener('scroll', close, true);
+      window.removeEventListener('resize', close);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [queueMenu]);
+
   // 关机倒计时
   useEffect(() => {
     if (!shutdownDeadline) return;
@@ -769,6 +792,19 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
   const handlePauseUpload = async () => {
     await pauseUpload();
   };
+
+  const handleUploadSingleTask = async (taskId: string) => {
+    setQueueMenu(null);
+    try {
+      await uploadSingleTask(taskId);
+      await writeClientLog(`单文件上传: task_id=${taskId}`);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      await writeClientLog(`单文件上传启动失败: task_id=${taskId}, error=${message}`);
+      window.alert(message);
+    }
+  };
+
   const handleHistoryResolve = async (task: UploadTask) => {
     try {
       await invoke('resolve_history_task', { taskId: task.id });
@@ -1230,6 +1266,22 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
       <main className="app-content">
         {activeTab === 'queue' && (
           <div className="queue-tab">
+            {queueMenu && (
+              <div
+                className="queue-context-menu"
+                style={{ left: queueMenu.x, top: queueMenu.y }}
+                onClick={(e) => e.stopPropagation()}
+                onContextMenu={(e) => { e.preventDefault(); e.stopPropagation(); }}
+              >
+                <button
+                  type="button"
+                  className="queue-context-item"
+                  onClick={() => handleUploadSingleTask(queueMenu.taskId)}
+                >
+                  只上传此文件
+                </button>
+              </div>
+            )}
             <div className="queue-toolbar">
               <div className="target-path-panel">
                 <div className="target-path-header">
@@ -1390,7 +1442,14 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                   <tbody>
                     {pagedQueue.map(task => (
                       <Fragment key={task.id}>
-                      <tr>
+                      <tr
+                        onContextMenu={(e) => {
+                          if (task.status !== 'pending') return;
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setQueueMenu({ x: e.clientX, y: e.clientY, taskId: task.id });
+                        }}
+                      >
                         <td><input type="checkbox" checked={selectedTaskIds.has(task.id)} onChange={() => toggleSelect(task.id)} /></td>
                         <td>
                           <button

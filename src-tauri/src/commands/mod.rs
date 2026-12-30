@@ -335,6 +335,38 @@ pub async fn retry_upload(
         .map_err(|e| e.to_string())
 }
 
+/// 只上传队列中的指定任务（右键“只上传此文件”）。
+#[tauri::command]
+pub async fn upload_single_task(
+    queue_manager: State<'_, QueueManager>,
+    task_id: String,
+) -> Result<(), String> {
+    log(&format!("收到单文件上传请求: task_id={}", task_id));
+
+    if queue_manager.is_uploading() {
+        return Err("当前正在上传，请先停止队列后再单独上传".to_string());
+    }
+
+    // 先校验任务存在且处于待上传状态，便于前端即时拿到明确错误
+    {
+        let queue = queue_manager.queue.read().await;
+        match queue.tasks.iter().find(|t| t.id == task_id) {
+            Some(t) if t.status == TaskStatus::Pending => {}
+            Some(_) => return Err("该任务不是待上传状态".to_string()),
+            None => return Err("任务不存在".to_string()),
+        }
+    }
+
+    let scheduler =
+        crate::services::upload_scheduler::UploadScheduler::new(queue_manager.inner().clone_inner());
+    let target_id = task_id.clone();
+    tokio::spawn(async move {
+        scheduler.start_single_task(target_id).await;
+    });
+
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn test_alist_connection(config: AppConfig) -> Result<bool, String> {
     log(&format!("收到测试连接请求: base_url={}, username={}, has_token={}", config.alist.base_url, config.alist.username, !config.alist.token.is_empty()));
