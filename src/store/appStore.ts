@@ -33,6 +33,7 @@ interface AppState {
   saveConfig: (config: AppConfig) => Promise<void>;
   startUpload: () => Promise<void>;
   pauseUpload: () => Promise<void>;
+  refreshAfterUploadStopped: () => Promise<void>;
   retryUpload: (taskId: string) => Promise<void>;
   uploadSingleTask: (taskId: string) => Promise<void>;
   testConnection: (config?: AppConfig) => Promise<boolean>;
@@ -46,6 +47,22 @@ interface AppState {
 }
 
 let healthCheckInterval: ReturnType<typeof setInterval> | null = null;
+
+// 记录最近一次历史分页查询条件，供上传停止后的收尾刷新复用
+interface HistoryQuery {
+  page: number;
+  pageSize: number;
+  statusFilter: string;
+  searchText: string;
+  sortOrder: string;
+}
+let lastHistoryQuery: HistoryQuery = {
+  page: 1,
+  pageSize: 50,
+  statusFilter: 'all',
+  searchText: '',
+  sortOrder: 'desc',
+};
 
 export const useAppStore = create<AppState>((set, get) => ({
   queue: [],
@@ -95,6 +112,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   },
 
   loadHistoryPage: async (page, pageSize, statusFilter, searchText, sortOrder) => {
+    lastHistoryQuery = { page, pageSize, statusFilter, searchText, sortOrder };
     const result = await invoke<HistoryPage>('get_history_page', {
       page,
       pageSize,
@@ -185,11 +203,28 @@ export const useAppStore = create<AppState>((set, get) => ({
       const uploadingTasks = queue.filter(t => t.status === 'uploading');
       if (uploadingTasks.length === 0) {
         set({ isUploading: false, isStopping: false });
+        // 停止瞬间可能刚完成最后一个任务并移出队列，强制收尾刷新，避免界面残留“上传中”
+        await get().refreshAfterUploadStopped();
       } else {
         setTimeout(checkStopped, 1000);
       }
     };
     checkStopped();
+  },
+
+  refreshAfterUploadStopped: async () => {
+    try {
+      await get().loadQueue();
+      if (get().historyPage) {
+        const q = lastHistoryQuery;
+        await get().loadHistoryPage(q.page, q.pageSize, q.statusFilter, q.searchText, q.sortOrder);
+      } else {
+        await get().loadHistory();
+      }
+    } catch (error) {
+      console.error('Failed to refresh history after upload stopped:', error);
+    }
+    await get().loadCleanupList();
   },
 
   retryUpload: async (taskId) => {
@@ -231,8 +266,13 @@ export const useAppStore = create<AppState>((set, get) => ({
       // 同步后端上传状态（定时上传/异常自愈场景后端可能自行启动调度器）
       try {
         const backendUploading = await invoke<boolean>('get_is_uploading');
-        if (backendUploading !== state.isUploading) {
+        const wasUploading = get().isUploading;
+        if (backendUploading !== wasUploading) {
           set({ isUploading: backendUploading });
+          // 后端自行停止/完成时同样做一次收尾刷新，避免残留“上传中 99%”
+          if (wasUploading && !backendUploading) {
+            await get().refreshAfterUploadStopped();
+          }
         }
       } catch {
         // 忽略状态同步失败

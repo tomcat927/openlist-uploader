@@ -37,7 +37,7 @@ pub struct UploadTask {
     pub file: FileInfo,
     pub alist_path: String,
     pub status: TaskStatus,
-    pub progress: u8,
+    pub progress: f64,
     pub retry_count: u32,
     pub error: Option<String>,
     pub start_time: Option<DateTime<Utc>>,
@@ -90,7 +90,7 @@ impl UploadTask {
             },
             alist_path,
             status: TaskStatus::Pending,
-            progress: 0,
+            progress: 0.0,
             retry_count: 0,
             error: None,
             start_time: None,
@@ -125,7 +125,7 @@ impl UploadTask {
     pub fn mark_completed(&mut self) {
         self.status = TaskStatus::Completed;
         self.end_time = Some(Utc::now());
-        self.progress = 100;
+        self.progress = 100.0;
         self.updated_at = Utc::now();
         self.speed = 0;
         if let Some(start) = self.start_time {

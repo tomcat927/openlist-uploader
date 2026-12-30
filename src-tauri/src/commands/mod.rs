@@ -251,7 +251,7 @@ pub async fn requeue_failed_history_tasks(
         let mut task = record;
         task.id = uuid::Uuid::new_v4().to_string();
         task.status = TaskStatus::Pending;
-        task.progress = 0;
+        task.progress = 0.0;
         task.retry_count = 0;
         task.error = None;
         task.api_response = None;
@@ -336,7 +336,7 @@ pub async fn retry_upload(
         task.status = TaskStatus::Pending;
         task.retry_count = 0;
         task.error = None;
-        task.progress = 0;
+        task.progress = 0.0;
         task.updated_at = chrono::Utc::now();
     }
     

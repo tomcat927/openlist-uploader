@@ -392,7 +392,7 @@ pub fn run() {
                             // 未传完，重新排队
                             task.status = crate::models::TaskStatus::Pending;
                             task.error = None;
-                            task.progress = 0;
+                            task.progress = 0.0;
                             task.speed = 0;
                             recovered += 1;
                         }

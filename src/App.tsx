@@ -608,17 +608,22 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
         await loadQueue();
         await fetchHistoryPage(historyCurrentPage, historyFilter, historySearchText, historySortOrder);
         await loadCleanupList();
-        const latestQueue = useAppStore.getState().queue;
         const backendUploading = await invoke<boolean>('get_is_uploading');
        if (!backendUploading) {
          setIsUploading(false);
          await writeClientLog('上传调度器已停止，前端关闭上传中状态');
+
+          // 收尾刷新：调度器停止瞬间可能刚完成任务并移出队列，强制再拉一次避免残留“上传中”
+          await loadQueue();
+          await fetchHistoryPage(historyCurrentPage, historyFilter, historySearchText, historySortOrder);
+          await loadCleanupList();
 
           const shutdownState = await invoke<string | null>('get_shutdown_state');
           if (shutdownState) {
             setShutdownDeadline(shutdownState);
           }
        }
+        const latestQueue = useAppStore.getState().queue;
 
         // 检测新完成的任务，发送系统通知
         const notifyOnComplete = useAppStore.getState().config.upload.notify_on_complete;
@@ -1084,6 +1089,11 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
     setTimeout(() => { setLogSyncStatus('idle'); setLogSyncMessage(''); }, 8000);
   };
 
+  const formatTaskProgress = (progress: number) => {
+    const value = Math.max(0, Math.min(100, Number.isFinite(progress) ? progress : 0));
+    return Number.isInteger(value) ? `${value}` : value.toFixed(1);
+  };
+
   const formatFileSize = (bytes: number) => {
     const units = ['B', 'KB', 'MB', 'GB'];
     let size = bytes;
@@ -1529,7 +1539,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                         <td>
                           <span className={`status-badge status-${task.status}`}>
                             {task.status === 'pending' && '等待中'}
-                            {task.status === 'uploading' && `上传中 ${task.progress}%`}
+                            {task.status === 'uploading' && `上传中 ${formatTaskProgress(task.progress)}%`}
                             {task.status === 'completed' && '已完成'}
                             {task.status === 'failed' && '失败'}
                             {task.status === 'cancelled' && '已取消'}

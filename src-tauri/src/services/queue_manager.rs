@@ -856,7 +856,7 @@ impl QueueManager {
             if task.status == TaskStatus::Uploading {
                 task.status = TaskStatus::Failed;
                 task.error = Some("上传中断：应用异常退出，原上传进程已丢失，请点击重试重新上传".to_string());
-                task.progress = 0;
+                task.progress = 0.0;
                 count += 1;
             }
         }

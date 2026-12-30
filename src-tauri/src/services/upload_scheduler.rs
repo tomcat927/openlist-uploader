@@ -746,7 +746,7 @@ impl UploadScheduler {
 
                 if exists {
                     log(&format!("Alist 后台上传任务已从未完成列表消失且目标文件存在: file={}, alist_task_id={}", task.file.name, alist_task_id));
-                    task.progress = 100;
+                    task.progress = 100.0;
                     task.speed = 0;
                     let _ = queue_manager.update_task(task.id.clone(), task.clone()).await;
                     return Ok(());
@@ -798,7 +798,11 @@ impl UploadScheduler {
             missing_checks = 0;
 
             let progress_f = alist_task.progress.clamp(0.0, 100.0);
-            let progress = progress_f as u8;
+            // 保留一位小数并向下取整；未完成前最高 99.9，避免 99.95 被截成 99 卡在“上传中 99%”
+            let mut progress = (progress_f * 10.0).floor() / 10.0;
+            if alist_task.state != 2 {
+                progress = progress.min(99.9);
+            }
             let now = chrono::Utc::now();
 
             // 速度计算：仅当进度推进时，用 (Δprogress × size / 100) / Δt 估算字节/秒
@@ -835,7 +839,7 @@ impl UploadScheduler {
 
             if alist_task.state == 2 {
                 log(&format!("Alist 后台上传任务完成: file={}, alist_task_id={}", task.file.name, alist_task_id));
-                task.progress = 100;
+                task.progress = 100.0;
                 task.speed = 0;
                 let _ = queue_manager.update_task(task.id.clone(), task.clone()).await;
                 return Ok(());
