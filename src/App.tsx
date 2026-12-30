@@ -404,7 +404,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
 
   const isRootAlistPath = (path: string) => normalizeAlistPath(path) === '/';
 
-  const getRootPathMessage = () => '请选择 Alist 中的具体目录后再添加或上传文件，根目录 / 仅用于浏览存储入口。';
+  const getRootPathMessage = () => '请选择 OpenList 中的具体目录后再添加或上传文件，根目录 / 仅用于浏览存储入口。';
 
   const ensureConcreteAlistPath = async (path: string, action: string) => {
     if (!isRootAlistPath(path)) {
@@ -549,7 +549,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
           await writeClientLog(`自动登录: base_url=${normalizedConfig.alist.base_url}, username=${normalizedConfig.alist.username}`);
           // 如果配置了 exe_path，先加速等待 openlist 就绪
           if (normalizedConfig.alist.exe_path) {
-            await writeClientLog('检测到 exe_path 配置，加速等待 Alist 就绪');
+            await writeClientLog('检测到 exe_path 配置，加速等待 OpenList 就绪');
             await useAppStore.getState().fastCheckHealth();
           }
           await login(normalizedConfig.alist.base_url, normalizedConfig.alist.username, normalizedConfig.alist.password);
@@ -1056,7 +1056,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
     const ls = configForm.log_sync;
     if (!ls || !ls.base_url) {
       setLogSyncStatus('error');
-      setLogSyncMessage('请先填写日志Alist服务地址');
+      setLogSyncMessage('请先填写日志 OpenList 服务地址');
       setTimeout(() => setLogSyncStatus('idle'), 5000);
       return;
     }
@@ -1278,7 +1278,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
   return (
     <div className="app">
       <header className="app-header">
-        <h1>Openlist 上传管理器</h1>
+        <h1>OpenList 上传管理器</h1>
         <nav className="app-nav">
           <button
             className={activeTab === 'queue' ? 'active' : ''}
@@ -1315,7 +1315,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
           <div className="alist-status">
             <span className={`status-dot ${alistChecking ? 'checking' : alistServiceAvailable && alistConnected ? 'connected' : alistServiceAvailable ? 'warning' : 'disconnected'}`} />
             <span className="status-label">
-              {alistChecking ? '检测中...' : alistServiceAvailable && alistConnected ? 'Openlist 已连接' : alistServiceAvailable ? 'Openlist 已启动，未登录' : 'Openlist 服务不可用'}
+              {alistChecking ? '检测中...' : alistServiceAvailable && alistConnected ? 'OpenList 已连接' : alistServiceAvailable ? 'OpenList 已启动，未登录' : 'OpenList 服务不可用'}
             </span>
           </div>
           <span className={`status-indicator ${isUploading ? 'active' : ''}`}>
@@ -2167,7 +2167,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
         {activeTab === 'settings' && (
           <div className="settings-tab">
             <div className="settings-section">
-              <h3>Alist 账号配置</h3>
+              <h3>OpenList 账号配置</h3>
               <div className="form-group">
                 <label>服务地址:</label>
                 <input
@@ -2189,7 +2189,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     ...configForm,
                     alist: { ...configForm.alist, username: e.target.value }
                   })}
-                  placeholder="填写你的 Alist 账号"
+                  placeholder="填写你的 OpenList 账号"
                 />
               </div>
               <div className="form-group">
@@ -2202,7 +2202,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                       ...configForm,
                       alist: { ...configForm.alist, password: e.target.value }
                     })}
-                    placeholder="填写你的 Alist 密码"
+                    placeholder="填写你的 OpenList 密码"
                   />
                   <button
                     type="button"
@@ -2227,7 +2227,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                 <label htmlFor="autoLogin">启动时自动登录</label>
               </div>
               <div className="form-group">
-                <label>Alist 路径:</label>
+                <label>OpenList 路径:</label>
                 <input
                   type="text"
                   value={configForm.alist.exe_path}
@@ -2235,7 +2235,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     ...configForm,
                     alist: { ...configForm.alist, exe_path: e.target.value }
                   })}
-                  placeholder="C:\\alist\\alist.exe（留空则不自动启动）"
+                  placeholder="C:\\openlist\\openlist.exe（留空则不自动启动）"
                 />
               </div>
               <div className="form-group">
@@ -2243,12 +2243,12 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                   onClick={async () => {
                     if (testingAlist) return;
                     setTestingAlist(true);
-                    await writeClientLog('点击测试启动 Alist');
+                    await writeClientLog('点击测试启动 OpenList');
                     try {
                       // 先保存配置，确保 exe_path 已持久化
                       await saveConfig(normalizeAppConfig(configForm));
                       const result = await invoke<string>('test_start_alist');
-                      await writeClientLog(`测试启动 Alist 结果: ${result}`);
+                      await writeClientLog(`测试启动 OpenList 结果: ${result}`);
                       window.alert(result);
                       // 如果启动成功，触发加速健康检测
                       if (result.includes('已就绪') || result.includes('已在运行')) {
@@ -2256,7 +2256,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                       }
                     } catch (error) {
                       const message = error instanceof Error ? error.message : String(error);
-                      await writeClientLog(`测试启动 Alist 失败: ${message}`);
+                      await writeClientLog(`测试启动 OpenList 失败: ${message}`);
                       window.alert(`启动失败: ${message}`);
                     } finally {
                       setTestingAlist(false);
@@ -2265,7 +2265,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                   className="secondary small"
                   disabled={!configForm.alist.exe_path || testingAlist}
                 >
-                  {testingAlist ? '正在启动...' : '测试启动 Alist'}
+                  {testingAlist ? '正在启动...' : '测试启动 OpenList'}
                 </button>
                 <span className="field-hint">点击前会自动保存配置；启动后等待最多 30 秒检测就绪</span>
               </div>
@@ -2279,7 +2279,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     alist: { ...configForm.alist, kill_on_exit: e.target.checked }
                   })}
                 />
-                <label htmlFor="killAlistOnExit">退出时关闭 Alist</label>
+                <label htmlFor="killAlistOnExit">退出时关闭 OpenList</label>
               </div>
               <div className="form-group checkbox-group">
                 <input
@@ -2291,7 +2291,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     alist: { ...configForm.alist, run_in_background: e.target.checked }
                   })}
                 />
-                <label htmlFor="runInBackground">后台启动 Alist（隐藏控制台窗口）</label>
+                <label htmlFor="runInBackground">后台启动 OpenList（隐藏控制台窗口）</label>
               </div>
               <div className="form-group checkbox-group">
                 <input
@@ -2303,7 +2303,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     alist: { ...configForm.alist, use_system_proxy: e.target.checked }
                   })}
                 />
-                <label htmlFor="useSystemProxy">使用系统代理（远程 Alist 才需要，本地默认关闭）</label>
+                <label htmlFor="useSystemProxy">使用系统代理（远程 OpenList 才需要，本地默认关闭）</label>
               </div>
               <div className="toolbar-actions">
                 <button 
@@ -2454,7 +2454,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     />
                   )}
                 </div>
-                <span className="field-hint">通过 AList API 控制 AList → 云盘的上传速度，0 表示不限速</span>
+                <span className="field-hint">通过 OpenList API 控制 OpenList → 云盘的上传速度，0 表示不限速</span>
               </div>
               <div className="form-group checkbox-group">
                 <input
@@ -2466,7 +2466,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     upload: { ...configForm.upload, as_task: e.target.checked }
                   })}
                 />
-                <label htmlFor="asTask">使用 Alist 后台任务模式</label>
+                <label htmlFor="asTask">使用 OpenList 后台任务模式</label>
               </div>
               <div className="form-group checkbox-group">
                 <input
@@ -2934,13 +2934,13 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     log_sync: { ...configForm.log_sync!, enabled: e.target.checked }
                   })}
                 />
-                <label htmlFor="enableLogSync">启用日志同步到远程 Alist</label>
+                <label htmlFor="enableLogSync">启用日志同步到远程 OpenList</label>
               </div>
 
               {(configForm.log_sync?.enabled || false) && (
                 <div className="log-sync-settings">
                   <div className="form-group">
-                    <label>日志 Alist 服务地址:</label>
+                    <label>日志 OpenList 服务地址:</label>
                     <input
                       type="text"
                       value={configForm.log_sync?.base_url || ''}
@@ -2960,7 +2960,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                         ...configForm,
                         log_sync: { ...configForm.log_sync!, username: e.target.value }
                       })}
-                      placeholder="日志 Alist 管理员用户名"
+                      placeholder="日志 OpenList 管理员用户名"
                     />
                   </div>
                   <div className="form-group">
@@ -2973,7 +2973,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                           ...configForm,
                           log_sync: { ...configForm.log_sync!, password: e.target.value }
                         })}
-                        placeholder="日志 Alist 密码"
+                        placeholder="日志 OpenList 密码"
                       />
                       <button
                         type="button"
@@ -3034,7 +3034,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                         log_sync: { ...configForm.log_sync!, use_system_proxy: e.target.checked }
                       })}
                     />
-                    <label htmlFor="logSyncUseProxy">使用系统代理（远程 Alist 才需要）</label>
+                    <label htmlFor="logSyncUseProxy">使用系统代理（远程 OpenList 才需要）</label>
                   </div>
                   <div className="toolbar-actions">
                     <button
@@ -3113,7 +3113,7 @@ const historyRetryTimerRef = useRef<Record<string, number>>({});
                     </div>
                   )}
                   <div className="notification-notice">
-                    日志同步到独立的远程 Alist 实例，不影响上传用的 Alist。日志文件覆盖写，开发端可通过 Alist Web 界面或 API 拉取分析。
+                    日志同步到独立的远程 OpenList 实例，不影响上传用的 OpenList。日志文件覆盖写，开发端可通过 OpenList Web 界面或 API 拉取分析。
                   </div>
                 </div>
               )}

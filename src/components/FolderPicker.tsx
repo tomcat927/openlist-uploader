@@ -58,26 +58,26 @@ export function FolderPicker({ value, onChange, recentPaths, onAddRecentPath, di
     setIsLoading(true);
     setError('');
     try {
-      await invoke('write_client_log', { message: `打开 Alist 目录浏览: path=${path}` });
+      await invoke('write_client_log', { message: `打开 OpenList 目录浏览: path=${path}` });
       const config = await invoke<AppConfig>('get_config');
       const alistConfig = config.alist;
 
       if (!alistConfig.base_url) {
-        setError('请先在设置中配置 Alist 服务地址');
-        await invoke('write_client_log', { message: 'Alist 目录浏览失败: base_url 为空' });
+        setError('请先在设置中配置 OpenList 服务地址');
+        await invoke('write_client_log', { message: 'OpenList 目录浏览失败: base_url 为空' });
         return;
       }
 
       const rawItems = await invoke<string>('alist_list_dir', { config, path });
       const items = JSON.parse(rawItems || '[]') as DirItem[];
       const directories = items.filter(item => item.is_dir);
-      await invoke('write_client_log', { message: `Alist 目录浏览成功: path=${path}, item_count=${items.length}, dir_count=${directories.length}` });
+      await invoke('write_client_log', { message: `OpenList 目录浏览成功: path=${path}, item_count=${items.length}, dir_count=${directories.length}` });
       setFolders(directories);
       setBrowsingPath(path);
     } catch (err: any) {
       const message = err instanceof Error ? err.message : String(err);
       setError(message);
-      await invoke('write_client_log', { message: `Alist 目录浏览异常: path=${path}, error=${message}` });
+      await invoke('write_client_log', { message: `OpenList 目录浏览异常: path=${path}, error=${message}` });
     } finally {
       setIsLoading(false);
     }
@@ -142,7 +142,7 @@ export function FolderPicker({ value, onChange, recentPaths, onAddRecentPath, di
     try {
       const config = await invoke<AppConfig>('get_config');
       if (!config.alist.base_url) {
-        setRecentError('请先在设置中配置 Alist 服务地址');
+        setRecentError('请先在设置中配置 OpenList 服务地址');
         return;
       }
       await invoke<string>('alist_list_dir', { config, path });
@@ -181,7 +181,7 @@ export function FolderPicker({ value, onChange, recentPaths, onAddRecentPath, di
     try {
       const config = await invoke<AppConfig>('get_config');
       if (!config.alist.base_url) {
-        setManualError('请先在设置中配置 Alist 服务地址');
+        setManualError('请先在设置中配置 OpenList 服务地址');
         return;
       }
       const rawItems = await invoke<string>('alist_list_dir', { config, path: normalized });
@@ -231,12 +231,12 @@ export function FolderPicker({ value, onChange, recentPaths, onAddRecentPath, di
     try {
       const config = await invoke<AppConfig>('get_config');
       if (!config.alist.base_url) {
-        setCreateError('请先在设置中配置 Alist 服务地址');
+        setCreateError('请先在设置中配置 OpenList 服务地址');
         return;
       }
       const newPath = browsingPath === '/' ? `/${name}` : `${browsingPath}/${name}`;
       await invoke('alist_mkdir', { config, path: newPath });
-      await invoke('write_client_log', { message: `Alist 创建文件夹成功: path=${newPath}` });
+      await invoke('write_client_log', { message: `OpenList 创建文件夹成功: path=${newPath}` });
       setShowCreateInput(false);
       setCreateDraft('');
       // 创建成功后直接进入新目录，方便继续上传
@@ -244,7 +244,7 @@ export function FolderPicker({ value, onChange, recentPaths, onAddRecentPath, di
     } catch (err: any) {
       const message = err instanceof Error ? err.message : String(err);
       setCreateError(message);
-      await invoke('write_client_log', { message: `Alist 创建文件夹失败: path=${browsingPath}/${name}, error=${message}` });
+      await invoke('write_client_log', { message: `OpenList 创建文件夹失败: path=${browsingPath}/${name}, error=${message}` });
     } finally {
       setCreating(false);
     }

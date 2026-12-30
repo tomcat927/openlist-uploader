@@ -861,7 +861,7 @@ pub async fn test_start_alist(queue_manager: State<'_, QueueManager>) -> Result<
     log(&format!("测试启动 Alist: exe_path='{}'", exe_path));
 
     if exe_path.is_empty() {
-        let msg = "Alist 路径未配置，请先在设置页填写";
+        let msg = "OpenList 路径未配置，请先在设置页填写";
         log(msg);
         return Err(msg.to_string());
     }
@@ -886,7 +886,7 @@ pub async fn test_start_alist(queue_manager: State<'_, QueueManager>) -> Result<
         .unwrap_or(false);
 
     if already_running {
-        let msg = format!("Alist 已在运行 ({} 返回 pong)", base_url);
+        let msg = format!("OpenList 已在运行 ({} 返回 pong)", base_url);
         log(&msg);
         return Ok(msg);
     }
@@ -910,7 +910,7 @@ pub async fn test_start_alist(queue_manager: State<'_, QueueManager>) -> Result<
             let pid = child.id();
             *crate::ALIST_CHILD_PID.lock().unwrap() = Some(pid);
             *crate::ALIST_EXE_PATH.lock().unwrap() = Some(exe_path.clone());
-            let msg = format!("Alist 进程已启动, pid={}", pid);
+            let msg = format!("OpenList 进程已启动, pid={}", pid);
             log(&msg);
 
             // 轮询检测是否启动成功，最多等 30 秒
@@ -925,19 +925,19 @@ pub async fn test_start_alist(queue_manager: State<'_, QueueManager>) -> Result<
                     .map(|r| r.status().is_success())
                     .unwrap_or(false);
                 if healthy {
-                    let msg2 = format!("Alist 启动成功，{} 已就绪 (pid={}, 等待 {}s)", base_url, pid, i);
+                    let msg2 = format!("OpenList 启动成功，{} 已就绪 (pid={}, 等待 {}s)", base_url, pid, i);
                     log(&msg2);
                     return Ok(msg2);
                 }
                 log(&format!("等待 Alist 就绪: {}/s", i));
             }
 
-            let msg2 = format!("进程已启动 (pid={})，但 {} 30 秒内未就绪，请检查 Alist 配置或端口", pid, base_url);
+            let msg2 = format!("进程已启动 (pid={})，但 {} 30 秒内未就绪，请检查 OpenList 配置或端口", pid, base_url);
             log(&msg2);
             Ok(msg2)
         }
         Err(e) => {
-            let msg = format!("启动 Alist 失败: {}", e);
+            let msg = format!("启动 OpenList 失败: {}", e);
             log(&msg);
             Err(msg)
         }

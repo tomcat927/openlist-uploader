@@ -1,4 +1,4 @@
-# Openlist 上传管理器
+# OpenList 上传管理器
 
 基于 Tauri + React 的 OpenList 网盘上传管理工具，支持队列管理、定时上传、限速、热更新、系统通知等功能。
 
