@@ -373,11 +373,8 @@ impl UploadScheduler {
        self.queue_manager.set_uploading(false);
 
        if network_tripped {
-           let qm = self.queue_manager.clone_inner();
            log("断网熔断：启动目标存储连通性探测任务");
-           tokio::spawn(async move {
-               Self::wait_for_network_recovery(qm).await;
-           });
+           Self::spawn_network_recovery(self.queue_manager.clone_inner());
        }
 
        log("上传调度器已停止");
@@ -451,10 +448,7 @@ impl UploadScheduler {
                     .await;
                 }
                 queue_manager.reset_consecutive_network_failures();
-                let scheduler = UploadScheduler::new(queue_manager.clone_inner());
-                tokio::spawn(async move {
-                    scheduler.start_scheduler().await;
-                });
+                Self::spawn_start_scheduler(queue_manager.clone_inner());
                 return;
             }
         }
@@ -483,6 +477,21 @@ impl UploadScheduler {
                 false
             }
         }
+    }
+
+    /// 用非 async 的辅助函数发起 spawn，避免 start_scheduler_inner / wait_for_network_recovery
+    /// 之间因 async 递归导致 opaque type 循环（E0391）。
+    fn spawn_network_recovery(queue_manager: Arc<QueueManager>) {
+        tokio::spawn(async move {
+            Self::wait_for_network_recovery(queue_manager).await;
+        });
+    }
+
+    fn spawn_start_scheduler(queue_manager: Arc<QueueManager>) {
+        tokio::spawn(async move {
+            let scheduler = UploadScheduler::new(queue_manager);
+            scheduler.start_scheduler().await;
+        });
     }
 
     async fn can_start_new_task(&self, config: &AppConfig) -> bool {
